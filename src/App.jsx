@@ -14,6 +14,8 @@ import { parseDilText } from './features/extractor/dilParser';
 import { processBatchFiles } from './features/batch/batchProcessor';
 import BatchSummaryBanner from './features/batch/BatchSummaryBanner';
 import TopHeader from './features/header/TopHeader';
+import WorkflowStepper from './features/dashboard/WorkflowStepper';
+import HelpModal from './features/dashboard/HelpModal';
 import ModeSelector from './features/mode/ModeSelector';
 import QueueNavigator from './features/queue/QueueNavigator';
 import PasteDropZone from './features/paste/PasteDropZone';
@@ -36,6 +38,7 @@ export default function App() {
   const [toast, setToast] = useState('');
   const [modalState, setModalState] = useState(null);
   const [batchSummary, setBatchSummary] = useState(null);
+  const [showHelp, setShowHelp] = useState(false);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -59,7 +62,7 @@ export default function App() {
   const copyToClipboard = useCallback((text) => {
     if (!text || text === '-') return;
     navigator.clipboard?.writeText(String(text));
-    showToast(`IDPEL ${text} disalin`);
+    showToast(`IDPEL ${text} disalin ke clipboard`);
   }, []);
 
   const moveToNextEmpty = useCallback(
@@ -88,7 +91,7 @@ export default function App() {
       const firstEmpty = parsed.rows.findIndex((r) => r._status === 'empty');
       setActiveRowIndex(firstEmpty !== -1 ? firstEmpty : 0);
       await persistIfAutoSave(parsed, handle);
-      showToast(`Excel "${parsed.fileName}" dimuat & siap Auto-Save (8 kolom).`);
+      showToast(`Excel "${parsed.fileName}" terhubung dengan Auto-Save.`);
     } catch (err) {
       if (err.name !== 'AbortError') alert(err.message);
     }
@@ -104,7 +107,7 @@ export default function App() {
       setBatchSummary(null);
       const firstEmpty = parsed.rows.findIndex((r) => r._status === 'empty');
       setActiveRowIndex(firstEmpty !== -1 ? firstEmpty : 0);
-      showToast(`Excel "${parsed.fileName}" dimuat (${parsed.rows.length} baris, 8 kolom).`);
+      showToast(`Excel "${parsed.fileName}" dimuat (${parsed.rows.length} baris).`);
     } catch (err) {
       alert(`Gagal membuka Excel: ${err.message}`);
     }
@@ -114,7 +117,7 @@ export default function App() {
     const fixed = autoFixSheetRows(sheetState);
     setSheetState(fixed);
     await persistIfAutoSave(fixed);
-    showToast('8 kolom berhasil dirapikan & Rupiah kosong diisi "-".');
+    showToast('Seluruh baris berhasil dirapikan & Rupiah kosong diisi "-".');
   };
 
   const handleToggleKey = (key) => {
@@ -168,6 +171,23 @@ export default function App() {
     [activeRowIndex, sheetState, persistIfAutoSave, moveToNextEmpty]
   );
 
+  const handleDeleteRow = async (index) => {
+    const target = sheetState.rows[index];
+    if (!target) return;
+    const label = target.data.Idpel || `Baris #${target._rowNum}`;
+    if (!confirm(`Hapus data pelanggan ${label} dari tabel?`)) return;
+
+    const nextRows = sheetState.rows
+      .filter((_, i) => i !== index)
+      .map((r, idx) => ({ ...r, _rowNum: idx + 1 }));
+
+    const nextState = { ...sheetState, rows: nextRows };
+    setSheetState(nextState);
+    setActiveRowIndex((prev) => Math.max(0, Math.min(prev, nextRows.length - 1)));
+    await persistIfAutoSave(nextState);
+    showToast(`Data ${label} dihapus.`);
+  };
+
   const applyExtractedData = async (rawText, previewUrl = '', previewType = '', fileName = '') => {
     const parsed = parseDilText(rawText);
     if (!parsed.idpel && fileName) {
@@ -188,7 +208,7 @@ export default function App() {
       } else {
         const activeIdpel = sheetState.rows[activeRowIndex]?.data?.Idpel || '';
         if (activeIdpel && activeIdpel !== detectedIdpel) {
-          idpelMismatchWarning = `Peringatan! IDPEL di dokumen (${detectedIdpel}) berbeda dengan baris antrean aktif (${activeIdpel}). Cek kembali sebelum simpan!`;
+          idpelMismatchWarning = `Perhatian! IDPEL di dokumen (${detectedIdpel}) berbeda dengan baris antrean aktif (${activeIdpel}). Cek kembali sebelum simpan!`;
         }
       }
     }
@@ -253,7 +273,6 @@ export default function App() {
 
     setLoading(true);
     try {
-      // Jika hanya 1 file → jalankan mode verifikasi normal
       if (files.length === 1) {
         const file = files[0];
         setStatusText(`Membaca ${file.name}...`);
@@ -267,7 +286,6 @@ export default function App() {
         return;
       }
 
-      // Jika lebih dari 1 file → jalankan mode Batch sekaligus
       setBatchSummary(null);
       const { nextState, summary } = await processBatchFiles({
         files,
@@ -336,8 +354,8 @@ export default function App() {
 
   const activeRow = sheetState.rows[activeRowIndex];
   const targetLabel = activeRow
-    ? `Otomatis (IDPEL / Baris #${activeRow._rowNum}: ${activeRow.data.Idpel || '-'})`
-    : 'Otomatis (IDPEL / Antrean Aktif)';
+    ? `Baris #${activeRow._rowNum} (${activeRow.data.Idpel || '-'})`
+    : 'Otomatis sesuai IDPEL';
 
   return (
     <div className="app-shell">
@@ -349,60 +367,68 @@ export default function App() {
         onOpenRegularExcel={handleOpenRegularExcel}
         onAutoFix={handleAutoFix}
         onDownload={() => downloadExcelFile(sheetState)}
+        onOpenHelp={() => setShowHelp(true)}
       />
 
       {toast && <div className="toast-bar">{toast}</div>}
 
-      <main className="workspace-grid">
-        <div className="left-col">
-          <ModeSelector
-            selectedKeys={selectedKeys}
-            verifyBeforeApply={verifyBeforeApply}
-            onToggleKey={handleToggleKey}
-            onToggleVerify={setVerifyBeforeApply}
-          />
+      <div className="page-container">
+        <WorkflowStepper rows={sheetState.rows} />
 
-          <QueueNavigator
-            rows={sheetState.rows}
-            activeRowIndex={activeRowIndex}
-            idpelCol="Idpel"
-            namaCol="Nama"
-            alamatCol="Alamat"
-            autoCopyNext={autoCopyNext}
-            onToggleAutoCopy={setAutoCopyNext}
-            onSelectIndex={setActiveRowIndex}
-            onCopyIdpel={copyToClipboard}
-            onSkipActive={() => handleSkipRow(activeRowIndex)}
-          />
+        <main className="workspace-grid">
+          <div className="left-col">
+            <PasteDropZone
+              loading={loading}
+              statusText={statusText}
+              targetLabel={targetLabel}
+              onProcessFiles={handleProcessFiles}
+              onProcessRawText={handleProcessRawText}
+            />
 
-          <PasteDropZone
-            loading={loading}
-            statusText={statusText}
-            targetLabel={targetLabel}
-            onProcessFiles={handleProcessFiles}
-            onProcessRawText={handleProcessRawText}
-          />
-        </div>
+            <QueueNavigator
+              rows={sheetState.rows}
+              activeRowIndex={activeRowIndex}
+              idpelCol="Idpel"
+              namaCol="Nama"
+              alamatCol="Alamat"
+              autoCopyNext={autoCopyNext}
+              onToggleAutoCopy={setAutoCopyNext}
+              onSelectIndex={setActiveRowIndex}
+              onCopyIdpel={copyToClipboard}
+              onSkipActive={() => handleSkipRow(activeRowIndex)}
+            />
 
-        <div className="right-col">
-          <BatchSummaryBanner
-            summary={batchSummary}
-            onEditRow={handleOpenEditModal}
-            onClose={() => setBatchSummary(null)}
-          />
+            <ModeSelector
+              selectedKeys={selectedKeys}
+              verifyBeforeApply={verifyBeforeApply}
+              onToggleKey={handleToggleKey}
+              onToggleVerify={setVerifyBeforeApply}
+            />
+          </div>
 
-          <ExcelDataTable
-            sheetState={sheetState}
-            activeRowIndex={activeRowIndex}
-            hasAutoSave={Boolean(fileHandle)}
-            onSelectTarget={setActiveRowIndex}
-            onEditRow={handleOpenEditModal}
-            onSkipRow={handleSkipRow}
-            onCopyIdpel={copyToClipboard}
-            onAddManualRow={handleAddManualRow}
-          />
-        </div>
-      </main>
+          <div className="right-col">
+            <BatchSummaryBanner
+              summary={batchSummary}
+              onEditRow={handleOpenEditModal}
+              onClose={() => setBatchSummary(null)}
+            />
+
+            <ExcelDataTable
+              sheetState={sheetState}
+              activeRowIndex={activeRowIndex}
+              hasAutoSave={Boolean(fileHandle)}
+              onSelectTarget={setActiveRowIndex}
+              onEditRow={handleOpenEditModal}
+              onSkipRow={handleSkipRow}
+              onDeleteRow={handleDeleteRow}
+              onCopyIdpel={copyToClipboard}
+              onAddManualRow={handleAddManualRow}
+              onOpenAutoSave={handleOpenAutoSave}
+              onOpenRegularExcel={handleOpenRegularExcel}
+            />
+          </div>
+        </main>
+      </div>
 
       <RowEditModal
         modalState={modalState}
@@ -415,6 +441,8 @@ export default function App() {
         onSave={handleSaveModal}
         onClose={() => setModalState(null)}
       />
+
+      <HelpModal open={showHelp} onClose={() => setShowHelp(false)} />
     </div>
   );
 }

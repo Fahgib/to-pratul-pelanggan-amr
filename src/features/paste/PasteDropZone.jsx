@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ClipboardPaste, Upload } from 'lucide-react';
+import { FileUp, Upload } from 'lucide-react';
 
 export default function PasteDropZone({
   loading,
@@ -60,12 +60,12 @@ export default function PasteDropZone({
   };
 
   return (
-    <section className="panel-card">
+    <section className="panel-card upload-primary-card">
       <div className="card-head">
         <span className="card-title">
-          <ClipboardPaste size={15} /> Upload Banyak PDF / Foto / Paste Teks
+          <FileUp size={15} className="title-ico" /> INPUT DATA DIL (PDF / FOTO / TEKS)
         </span>
-        <span className="pill-blue">Multi-Select & Drag</span>
+        <span className="pill-blue">Pilih Banyak File</span>
       </div>
 
       <label
@@ -77,14 +77,14 @@ export default function PasteDropZone({
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
       >
-        <Upload size={26} className="drop-icon" />
+        <div className="drop-circle">
+          <Upload size={22} />
+        </div>
+        <strong className="drop-heading">Klik untuk Pilih PDF DIL / Foto</strong>
         <p className="drop-main">
-          <b>Klik di sini untuk pilih banyak file PDF sekaligus</b> (pakai <kbd>Cmd+A</kbd> / <kbd>Shift+Klik</kbd>),
-          tarik langsung dari Finder, atau tekan <kbd>Cmd+V</kbd>.
+          Bisa pilih banyak file sekaligus (<kbd>Ctrl+A</kbd> / <kbd>Cmd+A</kbd>), tarik dari folder, atau tekan <kbd>Ctrl+V</kbd> / <kbd>Cmd+V</kbd>.
         </p>
-        <p className="drop-sub">
-          Upload 1 file → buka Verifikasi. Upload &gt;1 file → kerjakan semua otomatis berdasarkan IDPEL.
-        </p>
+        <span className="drop-cta">Pilih File dari Komputer</span>
         <input
           type="file"
           accept=".pdf,image/png,image/jpeg,image/webp"
@@ -98,7 +98,7 @@ export default function PasteDropZone({
       {loading && <div className="progress-pill">{statusText || 'Memproses data...'}</div>}
 
       <div className="target-bar">
-        <span>Target 1 file:</span>
+        <span>Target input 1 file:</span>
         <strong>{targetLabel}</strong>
       </div>
     </section>
