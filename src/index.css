@@ -1185,3 +1185,237 @@ tbody tr:hover { background: #f8fafc; }
 .modal-btns { display: flex; gap: 8px; }
 .btn-cancel { background: #e2e8f0; color: #1e293b; border: none; padding: 8px 15px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 0.82rem; }
 .btn-save { display: inline-flex; align-items: center; gap: 6px; background: var(--blue); color: #fff; border: none; padding: 8px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 0.82rem; }
+
+/* === FITUR RUPIAH & STATUS LUNAS === */
+.mode-switcher {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  background: #e2e8f0;
+  padding: 5px;
+  border-radius: 11px;
+}
+
+.switch-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 9px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.switch-tab.active-blue {
+  background: #fff;
+  color: #0369a1;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.switch-tab.active-green {
+  background: #16a34a;
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(22, 163, 74, 0.25);
+}
+
+.rupiah-primary-card {
+  border-color: #86efac;
+  box-shadow: 0 4px 14px rgba(22, 163, 74, 0.1);
+}
+
+.title-ico-green { color: #16a34a; }
+.pill-green { background: #dcfce7; color: #166534; font-size: 0.7rem; font-weight: 700; padding: 3px 9px; border-radius: 99px; }
+
+.drop-area-green {
+  border-color: #86efac;
+  background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 100%);
+}
+.drop-area-green:hover,
+.drop-area-green.is-dragging-green {
+  border-color: #16a34a;
+  background: #dcfce7;
+}
+.drop-circle.green { background: #dcfce7; color: #16a34a; }
+.drop-cta.green { background: #16a34a; }
+.progress-pill.green { background: #dcfce7; color: #166534; }
+
+.rupiah-note {
+  margin-top: 10px;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 0.74rem;
+  color: #166534;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  line-height: 1.4;
+}
+
+/* KPI & TABLE ROW LUNAS (HIJAU FULL) */
+.kpi-lunas-card { border-color: #86efac; background: #f0fdf4; }
+.kpi-ico.emerald { color: #059669; }
+
+tr.row-lunas {
+  background: #86efac !important;
+  color: #064e3b;
+}
+tr.row-lunas td {
+  border-bottom-color: #4ade80;
+}
+tr.row-lunas:hover {
+  background: #6ee7b7 !important;
+}
+tr.row-lunas .bold-cell,
+tr.row-lunas .idpel-cell,
+tr.row-lunas .rupiah-cell {
+  color: #064e3b;
+  font-weight: 800;
+}
+
+.st-lunas {
+  background: #15803d;
+  color: #fff;
+}
+
+.rupiah-cell {
+  text-align: right;
+  font-weight: 700;
+}
+
+/* EDIT MODAL LUNAS BOX */
+.lunas-edit-box {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.lunas-edit-box.active {
+  background: #dcfce7;
+  border-color: #4ade80;
+  color: #064e3b;
+}
+.lunas-edit-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.lunas-date-input {
+  padding: 6px 9px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  font-size: 0.8rem;
+  background: #fff;
+  width: 220px;
+}
+
+/* RUPIAH VERIFY MODAL */
+.modal-xl { max-width: 1280px; }
+.rupiah-modal-body { display: flex; flex-direction: column; gap: 14px; }
+
+.ss-preview-section {
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+  padding: 10px;
+}
+.ss-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.ss-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.ss-tab {
+  border: 1px solid #cbd5e1;
+  background: #fff;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ss-tab.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+
+.ss-scroll-box {
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+.ss-scroll-box.is-zoomed { max-height: 360px; }
+.ss-image { display: block; width: 100%; height: auto; }
+.ss-scroll-box.is-zoomed .ss-image { width: 150%; max-width: none; }
+
+.rupiah-verify-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rv-stats { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; flex-wrap: wrap; }
+.rv-pill { padding: 3px 9px; border-radius: 99px; font-size: 0.74rem; }
+.rv-pill.green { background: #dcfce7; color: #166534; }
+.rv-pill.lunas { background: #86efac; color: #064e3b; }
+.rv-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+
+.rupiah-table-wrap { max-height: 340px; overflow: auto; }
+.rv-input {
+  padding: 5px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  width: 145px;
+  background: #fff;
+}
+.rv-rupiah { text-align: right; font-weight: 700; width: 135px; }
+.rv-date { width: 118px; }
+.rv-warn-input { border-color: #f59e0b; background: #fffbeb; }
+.rv-hint-warn { font-size: 0.69rem; color: #b45309; margin-top: 2px; font-weight: 600; }
+
+.rv-row-lunas { background: #dcfce7; }
+.rv-row-suspect { background: #fffbeb; }
+
+.match-ok { display: flex; align-items: center; gap: 6px; font-size: 0.78rem; color: #166534; font-weight: 600; }
+.match-row-tag { background: #bbf7d0; padding: 1px 6px; border-radius: 5px; font-size: 0.7rem; font-weight: 800; }
+.match-miss { font-size: 0.75rem; color: #94a3b8; font-style: italic; }
+
+.lunas-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #475569;
+  cursor: pointer;
+}
+.lunas-toggle.is-lunas {
+  background: #16a34a;
+  border-color: #15803d;
+  color: #fff;
+}
+
+.btn-save-green { background: #16a34a; }

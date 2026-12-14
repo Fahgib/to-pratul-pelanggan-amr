@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import { DIL_FIELDS, ALLOWED_HEADERS, findMatchingHeader, normalizeHeader } from '../../config/dilFields';
 
 const IDPEL_ALIASES = ['IDPEL', 'ID PELANGGAN', 'ID_PEL', 'ID PEL', 'NO PELANGGAN'];
@@ -20,6 +21,42 @@ function detectHeaderRowIndex(aoa) {
   return 0;
 }
 
+function isGreenArgb(argb) {
+  if (!argb || typeof argb !== 'string' || argb.length < 6) return false;
+  const hex = argb.slice(-6);
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  if ([r, g, b].some(Number.isNaN)) return false;
+  return g > r + 20 && g > b + 15 && g >= 120;
+}
+
+async function detectGreenRowsFromXlsx(arrayBuffer, headerRowIndex) {
+  const greenRows = new Set();
+  try {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(arrayBuffer);
+    const ws = wb.worksheets[0];
+    if (!ws) return greenRows;
+
+    const startExcelRow = headerRowIndex + 2; // ExcelJS 1-indexed
+    ws.eachRow((row, rowNumber) => {
+      if (rowNumber < startExcelRow) return;
+      let greenCellCount = 0;
+      row.eachCell({ includeEmpty: false }, (cell) => {
+        const fg = cell.fill?.fgColor?.argb || cell.fill?.bgColor?.argb;
+        if (isGreenArgb(fg)) greenCellCount++;
+      });
+      if (greenCellCount >= 1) {
+        greenRows.add(rowNumber - startExcelRow);
+      }
+    });
+  } catch {
+    // Abaikan jika bukan .xlsx (misal .xls atau .csv)
+  }
+  return greenRows;
+}
+
 export function createEmptyWorkbookState(fileName = 'TO_PRATUL_Pelanggan_AMR.xlsx') {
   return {
     fileName,
@@ -33,7 +70,7 @@ export function createEmptyWorkbookState(fileName = 'TO_PRATUL_Pelanggan_AMR.xls
   };
 }
 
-export function parseExcelBuffer(arrayBuffer, fileName) {
+export async function parseExcelBuffer(arrayBuffer, fileName) {
   const workbook = XLSX.read(arrayBuffer, { type: 'array', raw: false });
   const sheetName = workbook.SheetNames[0];
   const sheet = workbook.Sheets[sheetName];
@@ -47,7 +84,10 @@ export function parseExcelBuffer(arrayBuffer, fileName) {
   const preHeaderRows = aoa.slice(0, headerRowIndex);
   const rawHeaders = (aoa[headerRowIndex] || []).map((h) => String(h ?? '').trim());
 
-  // Petakan HANYA 8 kolom yang diizinkan, buang semua kolom lain (NO. KONTRAK, NPWP, dll.)
+  const greenRowSet = fileName?.toLowerCase().endsWith('.xlsx')
+    ? await detectGreenRowsFromXlsx(arrayBuffer, headerRowIndex)
+    : new Set();
+
   const colIndexMap = {};
   DIL_FIELDS.forEach((field) => {
     const matched = findMatchingHeader(rawHeaders, field.aliases);
@@ -71,11 +111,14 @@ export function parseExcelBuffer(arrayBuffer, fileName) {
     if (!hasValue) return;
 
     const isComplete = Boolean(data.Idpel && data.Trf && data.Daya && data.X && data.Y);
+    const isLunas = greenRowSet.has(idx);
 
     rows.push({
       _id: crypto.randomUUID(),
-      _rowNum: idx + 1,
-      _status: isComplete ? 'filled' : 'empty',
+      _rowNum: rows.length + 1,
+      _status: isComplete || isLunas ? 'filled' : 'empty',
+      _lunas: isLunas,
+      _tglLunas: '',
       data,
     });
   });
@@ -92,50 +135,83 @@ export function parseExcelBuffer(arrayBuffer, fileName) {
   };
 }
 
-export function buildWorkbookBytes(sheetState) {
-  const { preHeaderRows, rows, sheetName } = sheetState;
-  const headers = [...ALLOWED_HEADERS];
-  const body = rows.map((r) => headers.map((h) => r.data[h] ?? ''));
-  const aoa = [...preHeaderRows, headers, ...body];
+export async function buildWorkbookBytes(sheetState) {
+  const { preHeaderRows = [], rows = [], sheetName } = sheetState;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet(sheetName || 'TO_PRATUL_AMR');
 
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-  const startRow = preHeaderRows.length + 1;
-  const range = XLSX.utils.decode_range(ws['!ref']);
+  const thinBorder = {
+    top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+  };
+
+  // Baris sebelum header (jika ada judul laporan di Excel asli)
+  preHeaderRows.forEach((preRow) => {
+    ws.addRow(preRow);
+  });
+
+  // Baris Header (8 kolom wajib)
+  const headerRow = ws.addRow([...ALLOWED_HEADERS]);
+  headerRow.height = 22;
+  headerRow.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: 'FF0F172A' }, size: 11 };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+    cell.border = thinBorder;
+  });
 
   const strictSet = new Set(DIL_FIELDS.filter((f) => f.textStrict).map((f) => f.label));
 
-  for (let R = startRow; R <= range.e.r; R++) {
-    for (let C = 0; C < headers.length; C++) {
-      const h = headers[C];
-      const addr = XLSX.utils.encode_cell({ r: R, c: C });
-      const cell = ws[addr];
-      if (!cell) continue;
-      if (strictSet.has(h)) {
-        cell.t = 's';
-        cell.z = '@';
-        cell.v = String(cell.v ?? '');
-      }
-    }
-  }
+  // Baris Data
+  rows.forEach((r) => {
+    const values = ALLOWED_HEADERS.map((h) => String(r.data[h] ?? ''));
+    const excelRow = ws.addRow(values);
 
-  ws['!cols'] = [
-    { wch: 16 }, // Idpel
-    { wch: 10 }, // Trf
-    { wch: 12 }, // Daya
-    { wch: 28 }, // Nama
-    { wch: 38 }, // Alamat
-    { wch: 14 }, // Rupiah
-    { wch: 18 }, // X
-    { wch: 18 }, // Y
+    ALLOWED_HEADERS.forEach((h, cIdx) => {
+      const cell = excelRow.getCell(cIdx + 1);
+      if (strictSet.has(h)) {
+        cell.numFmt = '@';
+      }
+      cell.border = thinBorder;
+      cell.alignment = {
+        vertical: 'middle',
+        horizontal: h === 'Rupiah' ? 'right' : 'left',
+      };
+
+      // Jika LUNAS → beri warna HIJAU FULL pada seluruh baris IDPEL ini (kolom Idpel s/d Y)
+      if (r._lunas) {
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: 'FF86EFAC' },
+        };
+        cell.font = {
+          bold: h === 'Idpel' || h === 'Rupiah',
+          color: { argb: 'FF064E3B' },
+        };
+      }
+    });
+  });
+
+  ws.columns = [
+    { width: 17 }, // Idpel
+    { width: 9 },  // Trf
+    { width: 12 }, // Daya
+    { width: 30 }, // Nama
+    { width: 40 }, // Alamat
+    { width: 16 }, // Rupiah
+    { width: 18 }, // X
+    { width: 18 }, // Y
   ];
 
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, sheetName || 'TO_PRATUL_AMR');
-  return XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  const buffer = await wb.xlsx.writeBuffer();
+  return new Uint8Array(buffer);
 }
 
-export function downloadExcelFile(sheetState) {
-  const bytes = buildWorkbookBytes(sheetState);
+export async function downloadExcelFile(sheetState) {
+  const bytes = await buildWorkbookBytes(sheetState);
   const blob = new Blob([bytes], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
@@ -165,13 +241,13 @@ export async function openExcelWithAutoSave() {
   });
   const file = await fileHandle.getFile();
   const buffer = await file.arrayBuffer();
-  const sheetState = parseExcelBuffer(buffer, file.name);
+  const sheetState = await parseExcelBuffer(buffer, file.name);
   return { fileHandle, sheetState };
 }
 
 export async function writeExcelToFileHandle(fileHandle, sheetState) {
   if (!fileHandle) return;
-  const bytes = buildWorkbookBytes(sheetState);
+  const bytes = await buildWorkbookBytes(sheetState);
   const writable = await fileHandle.createWritable();
   await writable.write(bytes);
   await writable.close();

@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { FileText, Banknote } from 'lucide-react';
 import { DIL_FIELDS, ALLOWED_HEADERS } from './config/dilFields';
 import {
   createEmptyWorkbookState,
@@ -19,6 +20,10 @@ import HelpModal from './features/dashboard/HelpModal';
 import ModeSelector from './features/mode/ModeSelector';
 import QueueNavigator from './features/queue/QueueNavigator';
 import PasteDropZone from './features/paste/PasteDropZone';
+import RupiahDropZone from './features/rupiah/RupiahDropZone';
+import RupiahVerifyModal from './features/rupiah/RupiahVerifyModal';
+import { extractRupiahTextFromImage } from './features/rupiah/rupiahOcr';
+import { parseRupiahTableText } from './features/rupiah/rupiahParser';
 import ExcelDataTable from './features/table/ExcelDataTable';
 import RowEditModal from './features/editor/RowEditModal';
 
@@ -27,6 +32,7 @@ export default function App() {
   const [fileHandle, setFileHandle] = useState(null);
   const [lastSavedAt, setLastSavedAt] = useState('');
 
+  const [inputTab, setInputTab] = useState('dil'); // 'dil' | 'rupiah'
   const [selectedKeys, setSelectedKeys] = useState(() => DIL_FIELDS.map((f) => f.key));
   const [verifyBeforeApply, setVerifyBeforeApply] = useState(true);
 
@@ -37,12 +43,13 @@ export default function App() {
   const [statusText, setStatusText] = useState('');
   const [toast, setToast] = useState('');
   const [modalState, setModalState] = useState(null);
+  const [rupiahModal, setRupiahModal] = useState(null);
   const [batchSummary, setBatchSummary] = useState(null);
   const [showHelp, setShowHelp] = useState(false);
 
   const showToast = (msg) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 3500);
+    setTimeout(() => setToast(''), 3800);
   };
 
   const persistIfAutoSave = useCallback(
@@ -100,7 +107,7 @@ export default function App() {
   const handleOpenRegularExcel = async (file) => {
     try {
       const buffer = await file.arrayBuffer();
-      const parsed = parseExcelBuffer(buffer, file.name);
+      const parsed = await parseExcelBuffer(buffer, file.name);
       setFileHandle(null);
       setLastSavedAt('');
       setSheetState(parsed);
@@ -146,6 +153,8 @@ export default function App() {
       _id: crypto.randomUUID(),
       _rowNum: sheetState.rows.length + 1,
       _status: 'empty',
+      _lunas: false,
+      _tglLunas: '',
       data,
     };
 
@@ -188,6 +197,106 @@ export default function App() {
     showToast(`Data ${label} dihapus.`);
   };
 
+  // === FITUR INPUT RUPIAH & LUNAS ===
+  const handleProcessRupiahFiles = async (files) => {
+    if (!files || files.length === 0) return;
+    setLoading(true);
+    try {
+      const previews = [];
+      let allItems = [];
+
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        previews.push({ name: file.name || `SS_${i + 1}.png`, url: URL.createObjectURL(file) });
+        const rawText = await extractRupiahTextFromImage(file, (msg) =>
+          setStatusText(`[${i + 1}/${files.length}] ${msg}`)
+        );
+        const parsed = parseRupiahTableText(rawText);
+        allItems = allItems.concat(parsed);
+      }
+
+      setRupiahModal({ items: allItems, previews });
+    } catch (err) {
+      alert(`Gagal membaca SS Rupiah: ${err.message}`);
+    } finally {
+      setLoading(false);
+      setStatusText('');
+    }
+  };
+
+  const handleProcessRupiahText = (rawText) => {
+    const parsed = parseRupiahTableText(rawText);
+    setRupiahModal({ items: parsed, previews: [] });
+  };
+
+  const handleApplyRupiah = async (verifiedItems, addUnmatched) => {
+    const nextRows = sheetState.rows.map((r) => ({ ...r, data: { ...r.data } }));
+    let updated = 0;
+    let added = 0;
+    let lunasMarked = 0;
+
+    for (const item of verifiedItems) {
+      const cleanId = String(item.idpel || '').replace(/\D/g, '');
+      if (!cleanId) continue;
+
+      const idx = nextRows.findIndex(
+        (r) => String(r.data.Idpel || '').replace(/\D/g, '') === cleanId
+      );
+
+      if (idx !== -1) {
+        const current = nextRows[idx];
+        const nextRupiah = String(item.rupiah || '').trim() || current.data.Rupiah || '-';
+        const isLunas = Boolean(item.lunas);
+
+        nextRows[idx] = {
+          ...current,
+          _status: 'filled',
+          _lunas: isLunas,
+          _tglLunas: isLunas ? item.tglLunas || current._tglLunas || '' : '',
+          data: {
+            ...current.data,
+            Rupiah: nextRupiah,
+          },
+        };
+        updated++;
+        if (isLunas) lunasMarked++;
+      } else if (addUnmatched) {
+        const isLunas = Boolean(item.lunas);
+        nextRows.push({
+          _id: crypto.randomUUID(),
+          _rowNum: nextRows.length + 1,
+          _status: 'filled',
+          _lunas: isLunas,
+          _tglLunas: isLunas ? item.tglLunas || '' : '',
+          data: {
+            Idpel: cleanId,
+            Trf: '',
+            Daya: '',
+            Nama: '',
+            Alamat: '',
+            Rupiah: String(item.rupiah || '').trim() || '-',
+            X: '',
+            Y: '',
+          },
+        });
+        added++;
+        if (isLunas) lunasMarked++;
+      }
+    }
+
+    const nextState = { ...sheetState, rows: nextRows };
+    setSheetState(nextState);
+    if (rupiahModal?.previews) {
+      rupiahModal.previews.forEach((p) => URL.revokeObjectURL(p.url));
+    }
+    setRupiahModal(null);
+    await persistIfAutoSave(nextState);
+    showToast(
+      `Rupiah diperbarui (${updated} cocok${added ? `, +${added} baru` : ''}) • ${lunasMarked} baris Hijau Full (LUNAS).`
+    );
+  };
+
+  // === FITUR INPUT DIL ===
   const applyExtractedData = async (rawText, previewUrl = '', previewType = '', fileName = '') => {
     const parsed = parseDilText(rawText);
     if (!parsed.idpel && fileName) {
@@ -219,7 +328,16 @@ export default function App() {
       ALLOWED_HEADERS.forEach((h) => (emptyData[h] = h === 'Rupiah' ? '-' : ''));
       workingState = {
         ...workingState,
-        rows: [{ _id: crypto.randomUUID(), _rowNum: 1, _status: 'empty', data: emptyData }],
+        rows: [
+          {
+            _id: crypto.randomUUID(),
+            _rowNum: 1,
+            _status: 'empty',
+            _lunas: false,
+            _tglLunas: '',
+            data: emptyData,
+          },
+        ],
       };
       targetIdx = 0;
     }
@@ -231,8 +349,10 @@ export default function App() {
     for (const field of DIL_FIELDS) {
       if (!selectedKeys.includes(field.key)) continue;
       if (field.key === 'rupiah') {
-        draftData.Rupiah = '-';
-        changedCols.push('Rupiah');
+        if (!draftData.Rupiah) {
+          draftData.Rupiah = '-';
+          changedCols.push('Rupiah');
+        }
         continue;
       }
       const val = parsed[field.key];
@@ -250,6 +370,8 @@ export default function App() {
         rowNum: targetRow._rowNum,
         headers: ALLOWED_HEADERS,
         draftData,
+        lunas: Boolean(targetRow._lunas),
+        tglLunas: targetRow._tglLunas || '',
         changedCols,
         previewUrl,
         previewType,
@@ -332,6 +454,8 @@ export default function App() {
       rowNum: row._rowNum,
       headers: ALLOWED_HEADERS,
       draftData: { ...row.data },
+      lunas: Boolean(row._lunas),
+      tglLunas: row._tglLunas || '',
       changedCols: [],
       previewUrl: '',
       previewType: '',
@@ -340,9 +464,17 @@ export default function App() {
     });
   };
 
-  const handleSaveModal = async (rowIdx, updatedData) => {
+  const handleSaveModal = async (rowIdx, updatedData, lunasMeta) => {
     const nextRows = sheetState.rows.map((r, i) =>
-      i === rowIdx ? { ...r, _status: 'filled', data: updatedData } : r
+      i === rowIdx
+        ? {
+            ...r,
+            _status: 'filled',
+            _lunas: Boolean(lunasMeta?.lunas),
+            _tglLunas: lunasMeta?.tglLunas || '',
+            data: updatedData,
+          }
+        : r
     );
     const nextState = { ...sheetState, rows: nextRows };
     setSheetState(nextState);
@@ -377,13 +509,37 @@ export default function App() {
 
         <main className="workspace-grid">
           <div className="left-col">
-            <PasteDropZone
-              loading={loading}
-              statusText={statusText}
-              targetLabel={targetLabel}
-              onProcessFiles={handleProcessFiles}
-              onProcessRawText={handleProcessRawText}
-            />
+            <div className="mode-switcher">
+              <button
+                className={`switch-tab ${inputTab === 'dil' ? 'active-blue' : ''}`}
+                onClick={() => setInputTab('dil')}
+              >
+                <FileText size={15} /> Input DIL (PDF)
+              </button>
+              <button
+                className={`switch-tab ${inputTab === 'rupiah' ? 'active-green' : ''}`}
+                onClick={() => setInputTab('rupiah')}
+              >
+                <Banknote size={15} /> Input Rupiah & Lunas
+              </button>
+            </div>
+
+            {inputTab === 'dil' ? (
+              <PasteDropZone
+                loading={loading}
+                statusText={statusText}
+                targetLabel={targetLabel}
+                onProcessFiles={handleProcessFiles}
+                onProcessRawText={handleProcessRawText}
+              />
+            ) : (
+              <RupiahDropZone
+                loading={loading}
+                statusText={statusText}
+                onProcessRupiahFiles={handleProcessRupiahFiles}
+                onProcessRupiahText={handleProcessRupiahText}
+              />
+            )}
 
             <QueueNavigator
               rows={sheetState.rows}
@@ -438,9 +594,27 @@ export default function App() {
             draftData: { ...prev.draftData, [col]: val },
           }))
         }
+        onChangeMeta={(patch) =>
+          setModalState((prev) => ({
+            ...prev,
+            ...patch,
+          }))
+        }
         onSave={handleSaveModal}
         onClose={() => setModalState(null)}
       />
+
+      {rupiahModal && (
+        <RupiahVerifyModal
+          modalState={rupiahModal}
+          excelRows={sheetState.rows}
+          onApply={handleApplyRupiah}
+          onClose={() => {
+            rupiahModal.previews?.forEach((p) => URL.revokeObjectURL(p.url));
+            setRupiahModal(null);
+          }}
+        />
+      )}
 
       <HelpModal open={showHelp} onClose={() => setShowHelp(false)} />
     </div>
